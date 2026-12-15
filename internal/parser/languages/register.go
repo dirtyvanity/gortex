@@ -156,6 +156,7 @@ func RegisterAll(reg *parser.Registry) {
 	// grammar. Member IDs follow csharp.go's owner-qualified shape so a VB
 	// graph reads the same as a C# one in a mixed .NET store.
 	reg.Register(NewVBNetExtractor())
+	reg.Register(NewASPExtractor())
 	reg.Register(NewMatlabExtractor())
 	reg.Register(NewMathematicaExtractor())
 	reg.Register(NewSASExtractor())

@@ -1,0 +1,67 @@
+package languages
+
+import (
+	"testing"
+
+	"github.com/zzet/gortex/internal/graph"
+	"github.com/zzet/gortex/internal/parser"
+)
+
+func TestClassicASP(t *testing.T) {
+	reg := parser.NewRegistry()
+	RegisterAll(reg)
+	for _, ext := range []string{".asp", ".asa"} {
+		t.Run(ext, func(t *testing.T) {
+			e, ok := reg.GetByExtension(ext)
+			if !ok || e.Language() != "asp" {
+				t.Fatalf("missing Classic ASP extractor for %s", ext)
+			}
+			path := "global" + ext
+			empty, err := e.Extract(path, nil)
+			if err != nil || len(empty.Nodes) != 1 || empty.Nodes[0].Kind != graph.KindFile {
+				t.Fatalf("empty file: %+v, %v", empty, err)
+			}
+			src := []byte(`<script>
+function BrowserOnly() {}
+</script>
+<!--#include file="lib/db.inc"-->
+<% Function Load(id)
+ sql = "SELECT * FROM users"
+ ' Sub Comment()
+End Function %>
+<!-- #INCLUDE virtual='/shared/menu.asp' -->
+<script language="VBScript" runat=server>
+Class Cart
+ Public Sub Reset()
+ End Sub
+End Class
+</script>`)
+			result, err := e.Extract(path, src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]int{path: 1, path + "::Load": 5, path + "::Cart": 11, path + "::Cart.Reset": 12}
+			for _, n := range result.Nodes {
+				if n.Language != "asp" || want[n.ID] != n.StartLine {
+					t.Errorf("unexpected node %+v", n)
+				}
+				delete(want, n.ID)
+			}
+			if len(want) > 0 {
+				t.Errorf("missing nodes %v", want)
+			}
+			imports := map[string]int{"unresolved::import::lib/db.inc": 4, "unresolved::import::/shared/menu.asp": 9}
+			for _, edge := range result.Edges {
+				if edge.Kind == graph.EdgeImports {
+					if edge.From != path || imports[edge.To] != edge.Line {
+						t.Errorf("unexpected import %+v", edge)
+					}
+					delete(imports, edge.To)
+				}
+			}
+			if len(imports) > 0 {
+				t.Errorf("missing imports %v", imports)
+			}
+		})
+	}
+}
