@@ -312,6 +312,10 @@ var validNodeKinds = map[NodeKind]bool{
 // MarkdownPathLinkMeta holds the target of a Markdown link that is relative to the linking file.
 const MarkdownPathLinkMeta = "markdown_path_link"
 
+// ASPIncludeMeta holds the form of a Classic ASP server-side include, "file" (relative to the including page)
+// or "virtual" (relative to the site root when it starts with "/").
+const ASPIncludeMeta = "asp_include"
+
 // Persisted JS/TS binding evidence shared by extraction, resolution and restubbing.
 const (
 	DefaultExportMeta          = "default_export"

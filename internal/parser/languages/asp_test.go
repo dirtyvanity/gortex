@@ -51,9 +51,10 @@ End Class
 				t.Errorf("missing nodes %v", want)
 			}
 			imports := map[string]int{"unresolved::import::lib/db.inc": 4, "unresolved::import::/shared/menu.asp": 9}
+			forms := map[string]string{"unresolved::import::lib/db.inc": "file", "unresolved::import::/shared/menu.asp": "virtual"}
 			for _, edge := range result.Edges {
 				if edge.Kind == graph.EdgeImports {
-					if edge.From != path || imports[edge.To] != edge.Line {
+					if edge.From != path || imports[edge.To] != edge.Line || edge.Meta[graph.ASPIncludeMeta] != forms[edge.To] {
 						t.Errorf("unexpected import %+v", edge)
 					}
 					delete(imports, edge.To)

@@ -1,6 +1,7 @@
 package resolver
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -487,4 +488,69 @@ func TestResolveRelativeImports_PhpNamespaceUseUntouched(t *testing.T) {
 	r.resolveRelativeImports()
 
 	assert.Equal(t, "unresolved::import::App/Foo", e.To, "namespace use is not treated as a path include")
+}
+
+// aspInclude builds a Classic ASP server-side include edge as the extractor
+// emits it: the raw path plus its form (file or virtual).
+func aspInclude(g graph.Store, from, target, form string) *graph.Edge {
+	e := &graph.Edge{From: from, To: "unresolved::import::" + target, Kind: graph.EdgeImports, FilePath: from,
+		Meta: map[string]any{graph.ASPIncludeMeta: form}}
+	g.AddEdge(e)
+	return e
+}
+
+// TestResolveAll_ASPIncludes pins that every include form lands on the
+// included page through the full resolve, so "where is this include used?"
+// finds the pages: file= relative to the page (with ../ and IIS backslashes),
+// virtual= from the site root, case-insensitively like IIS, and a missing
+// target staying external.
+func TestResolveAll_ASPIncludes(t *testing.T) {
+	cases := []struct {
+		name, from, target, form, want string
+	}{
+		{"file sibling dir", "page.asp", "inc/db.asp", "file", "inc/db.asp"},
+		{"file parent dir", "sub/page2.asp", "../inc/db.asp", "file", "inc/db.asp"},
+		{"file backslashes", "sub/page2.asp", `..\inc\db.asp`, "file", "inc/db.asp"},
+		{"file is page-relative", "sub/page2.asp", "inc/db.asp", "file", "external::inc/db.asp"},
+		{"virtual rooted", "sub/page2.asp", "/inc/db.asp", "virtual", "inc/db.asp"},
+		{"virtual unrooted is page-relative", "page.asp", "inc/db.asp", "virtual", "inc/db.asp"},
+		{"virtual case-insensitive", "page.asp", "/INC/DB.ASP", "virtual", "inc/db.asp"},
+		{"missing target stays external", "page.asp", "inc/missing.asp", "file", "external::inc/missing.asp"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := graph.New()
+			seedFile(g, "page.asp", "asp")
+			seedFile(g, "sub/page2.asp", "asp")
+			seedFile(g, "inc/db.asp", "asp")
+			e := aspInclude(g, tc.from, tc.target, tc.form)
+
+			New(g).ResolveAll()
+
+			assert.Equal(t, tc.want, e.To)
+			if !strings.HasPrefix(tc.want, "external::") {
+				assert.Equal(t, graph.OriginASTResolved, e.Origin)
+			}
+		})
+	}
+}
+
+// TestResolveRelativeImports_ASPVirtualSiteSubdir pins a rooted virtual
+// include from a site that lives below the repo root reaching the one file
+// whose path ends with it, and refusing when two sites both match.
+func TestResolveRelativeImports_ASPVirtualSiteSubdir(t *testing.T) {
+	g := graph.New()
+	seedFile(g, "site/default.asp", "asp")
+	seedFile(g, "site/inc/menu.asp", "asp")
+	e := aspInclude(g, "site/default.asp", "/inc/menu.asp", "virtual")
+	New(g).resolveRelativeImports()
+	assert.Equal(t, "site/inc/menu.asp", e.To)
+
+	g = graph.New()
+	seedFile(g, "a/default.asp", "asp")
+	seedFile(g, "a/inc/menu.asp", "asp")
+	seedFile(g, "b/inc/menu.asp", "asp")
+	e = aspInclude(g, "a/default.asp", "/inc/menu.asp", "virtual")
+	New(g).resolveRelativeImports()
+	assert.Equal(t, "unresolved::import::/inc/menu.asp", e.To, "ambiguous site roots must not bind")
 }

@@ -2,6 +2,7 @@ package languages
 
 import (
 	"regexp"
+	"strings"
 
 	"github.com/zzet/gortex/internal/graph"
 	"github.com/zzet/gortex/internal/parser"
@@ -17,10 +18,11 @@ func (*ASPExtractor) Extensions() []string { return []string{".asp", ".asa"} }
 
 // Match directives and code in source order so an include inside a VB string
 // does not become a dependency. The captures are inline code, server script
-// attributes and body, and the two quoting styles for SSI paths.
+// attributes and body, the SSI form (file or virtual), and the two quoting
+// styles for SSI paths.
 var aspBlock = regexp.MustCompile(`(?is)<%(.*?)%>` +
 	`|<script\b([^>]*\srunat\s*=\s*(?:"server"|'server'|server\b)[^>]*)>(.*?)</script\s*>` +
-	`|<!--\s*#include\s+(?:file|virtual)\s*=\s*(?:"([^"]+)"|'([^']+)')\s*-->`)
+	`|<!--\s*#include\s+(file|virtual)\s*=\s*(?:"([^"]+)"|'([^']+)')\s*-->`)
 var aspOtherScript = regexp.MustCompile(`(?i)\blanguage\s*=\s*["']?(?:javascript|jscript)\b`)
 
 func (e *ASPExtractor) Extract(filePath string, src []byte) (*parser.ExtractionResult, error) {
@@ -43,11 +45,15 @@ func (e *ASPExtractor) Extract(filePath string, src []byte) (*parser.ExtractionR
 				copy(code[m[6]:m[7]], src[m[6]:m[7]])
 			}
 		default:
-			start, end := m[8], m[9]
+			start, end := m[10], m[11]
 			if start < 0 {
-				start, end = m[10], m[11]
+				start, end = m[12], m[13]
 			}
-			imports = append(imports, &graph.Edge{From: filePath, To: "unresolved::import::" + string(src[start:end]), Kind: graph.EdgeImports, FilePath: filePath, Line: lineAt(src, m[0])})
+			// The resolver needs the form: file= is relative to the page,
+			// virtual= to the site root when it starts with a slash.
+			form := strings.ToLower(string(src[m[8]:m[9]]))
+			imports = append(imports, &graph.Edge{From: filePath, To: "unresolved::import::" + string(src[start:end]), Kind: graph.EdgeImports, FilePath: filePath, Line: lineAt(src, m[0]),
+				Meta: map[string]any{graph.ASPIncludeMeta: form}})
 		}
 	}
 	result, err := NewVBNetExtractor().Extract(filePath, code)

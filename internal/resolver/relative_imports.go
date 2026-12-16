@@ -23,11 +23,12 @@ import (
 // module-attribution pass can decide what to do with them.
 func (r *Resolver) resolveRelativeImports() {
 	// Relative-import resolution for Python / Dart relative imports, C-family
-	// quoted includes, and PHP literal require/include paths; skip the
+	// quoted includes, PHP literal require/include paths and Classic ASP
+	// server-side includes; skip the
 	// File-node + edge walk when the graph has none of those languages.
 	if !r.graphHasLanguage("python") && !r.graphHasLanguage("dart") &&
 		!r.graphHasLanguage("c") && !r.graphHasLanguage("cpp") && !r.graphHasLanguage("objc") &&
-		!r.graphHasLanguage("php") {
+		!r.graphHasLanguage("php") && !r.graphHasLanguage("asp") {
 		return
 	}
 	fileLang := make(map[string]string, 1024)
@@ -56,6 +57,23 @@ func (r *Resolver) resolveRelativeImports() {
 			base = file.ID[i+1:]
 		}
 		filesByBase[base] = append(filesByBase[base], file.ID)
+	}
+	// Classic ASP includes match case-insensitively, like IIS; build the
+	// folded basename index only when an ASP include needs it.
+	var filesByFoldedBase map[string][]string
+	resolveASP := func(e *graph.Edge, rel string) string {
+		form, _ := e.Meta[graph.ASPIncludeMeta].(string)
+		if form == "" {
+			return ""
+		}
+		if filesByFoldedBase == nil {
+			filesByFoldedBase = make(map[string][]string, len(filesByBase))
+			for base, ids := range filesByBase {
+				k := strings.ToLower(base)
+				filesByFoldedBase[k] = append(filesByFoldedBase[k], ids...)
+			}
+		}
+		return resolveASPInclude(e.From, rel, form, fileIDs, filesByFoldedBase)
 	}
 	resolvePython := func(stem string) string {
 		if !strings.Contains(stem, "/") {
@@ -200,6 +218,8 @@ func (r *Resolver) resolveRelativeImports() {
 				resolved = resolvePython(path)
 			case "dart":
 				resolved = resolveDart(e.From, path)
+			case "asp":
+				resolved = resolveASP(e, path)
 			}
 		default:
 			// C-family include: a quoted `#include "foo.h"` / `#import "Foo.h"`
@@ -239,6 +259,13 @@ func (r *Resolver) resolveRelativeImports() {
 			// imports the extractor also lowers to `unresolved::import::` are NOT
 			// path-shaped (no `.php` / leading `./`,`../`,`/`) and resolve through
 			// the main import sweep, so isPhpPathInclude keeps them untouched.
+			// Classic ASP `<!-- #include file|virtual="..." -->`: the main
+			// import sweep normally lands these at `external::` (handled
+			// above); this arm covers a pass that runs before it.
+			if lang == "asp" && strings.HasPrefix(e.To, "unresolved::import::") {
+				path = strings.TrimPrefix(e.To, "unresolved::import::")
+				resolved = resolveASP(e, path)
+			}
 			if lang == "php" && strings.HasPrefix(e.To, "unresolved::import::") {
 				raw := strings.TrimPrefix(e.To, "unresolved::import::")
 				if isPhpPathInclude(raw) {
@@ -347,6 +374,49 @@ func resolvePhpInclude(importingFile, rel string, fileIDs map[string]struct{}, f
 				return "" // ambiguous across roots
 			}
 			match = cand
+		}
+	}
+	return match
+}
+
+// resolveASPInclude resolves a Classic ASP server-side include to an indexed
+// file. IIS accepts `\` separators and matches paths case-insensitively.
+// `file=` is relative to the including page's directory. `virtual=` with a
+// leading `/` is relative to the site root, which is the repo root or, when the
+// site lives in a subdirectory, the one indexed file whose path ends with the
+// include; without the slash it is relative to the page like `file=`. Returns
+// "" when no indexed file (or more than one) matches.
+// filesByFoldedBase indexes every file by its lower-cased basename.
+func resolveASPInclude(importingFile, rel, form string, fileIDs map[string]struct{}, filesByFoldedBase map[string][]string) string {
+	rel = strings.ReplaceAll(rel, "\\", "/")
+	dir := ""
+	if i := strings.LastIndex(importingFile, "/"); i >= 0 {
+		dir = importingFile[:i]
+	}
+	cand := joinRelativePath(dir, rel)
+	rooted := strings.EqualFold(form, "virtual") && strings.HasPrefix(rel, "/")
+	if rooted {
+		cand = joinRelativePath("", strings.TrimPrefix(rel, "/"))
+	}
+	if cand == "" {
+		return ""
+	}
+	if _, ok := fileIDs[cand]; ok {
+		return cand
+	}
+	base := cand
+	if i := strings.LastIndex(cand, "/"); i >= 0 {
+		base = cand[i+1:]
+	}
+	// Case-insensitive match on the exact path, then (rooted virtual only) a
+	// unique path-suffix match for a site rooted below the repo root.
+	match := ""
+	for _, f := range filesByFoldedBase[strings.ToLower(base)] {
+		if strings.EqualFold(f, cand) || (rooted && len(f) > len(cand) && f[len(f)-len(cand)-1] == '/' && strings.EqualFold(f[len(f)-len(cand):], cand)) {
+			if match != "" && match != f {
+				return ""
+			}
+			match = f
 		}
 	}
 	return match
