@@ -66,3 +66,39 @@ End Class
 		})
 	}
 }
+
+func TestClassicASPPropertyAccessors(t *testing.T) {
+	src := []byte(`<%
+Class Cart
+ Private mTotal
+ Public Property Get Total()
+  Total = mTotal
+ End Property
+ Public Property Let Total(v)
+  mTotal = v
+ End Property
+ Property Set Owner(o)
+ End Property
+ Public Default Property Get Item(i)
+ End Property
+End Class
+%>`)
+	result, err := NewASPExtractor().Extract("cart.asp", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, n := range result.Nodes {
+		got[n.ID] = true
+	}
+	for _, id := range []string{"cart.asp::Cart.Total", "cart.asp::Cart.Owner", "cart.asp::Cart.Item"} {
+		if !got[id] {
+			t.Errorf("missing %s in %v", id, got)
+		}
+	}
+	for _, id := range []string{"cart.asp::Cart.Get", "cart.asp::Cart.Let", "cart.asp::Cart.Set"} {
+		if got[id] {
+			t.Errorf("accessor keyword indexed as %s", id)
+		}
+	}
+}

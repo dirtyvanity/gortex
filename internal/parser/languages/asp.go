@@ -25,6 +25,11 @@ var aspBlock = regexp.MustCompile(`(?is)<%(.*?)%>` +
 	`|<!--\s*#include\s+(file|virtual)\s*=\s*(?:"([^"]+)"|'([^']+)')\s*-->`)
 var aspOtherScript = regexp.MustCompile(`(?i)\blanguage\s*=\s*["']?(?:javascript|jscript)\b`)
 
+// VBScript declares a property per accessor: Property Get, Let or Set Name.
+// The VB.NET extractor reads the word after Property as the name, so blank the
+// accessor keyword; spaces keep every column and line.
+var aspPropertyAccessor = regexp.MustCompile(`(?im)^([ \t]*(?:(?:Public|Private)[ \t]+(?:Default[ \t]+)?)?Property[ \t]+)(Get|Let|Set)[ \t]`)
+
 func (e *ASPExtractor) Extract(filePath string, src []byte) (*parser.ExtractionResult, error) {
 	// VBScript shares VB's keyword-delimited declarations. Blank markup instead
 	// of joining blocks: declarations can span blocks and need original lines.
@@ -54,6 +59,11 @@ func (e *ASPExtractor) Extract(filePath string, src []byte) (*parser.ExtractionR
 			form := strings.ToLower(string(src[m[8]:m[9]]))
 			imports = append(imports, &graph.Edge{From: filePath, To: "unresolved::import::" + string(src[start:end]), Kind: graph.EdgeImports, FilePath: filePath, Line: lineAt(src, m[0]),
 				Meta: map[string]any{graph.ASPIncludeMeta: form}})
+		}
+	}
+	for _, m := range aspPropertyAccessor.FindAllSubmatchIndex(code, -1) {
+		for i := m[4]; i < m[5]; i++ {
+			code[i] = ' '
 		}
 	}
 	result, err := NewVBNetExtractor().Extract(filePath, code)
