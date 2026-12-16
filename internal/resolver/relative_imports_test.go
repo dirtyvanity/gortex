@@ -516,6 +516,7 @@ func TestResolveAll_ASPIncludes(t *testing.T) {
 		{"virtual unrooted is page-relative", "page.asp", "inc/db.asp", "virtual", "inc/db.asp"},
 		{"virtual case-insensitive", "page.asp", "/INC/DB.ASP", "virtual", "inc/db.asp"},
 		{"missing target stays external", "page.asp", "inc/missing.asp", "file", "external::inc/missing.asp"},
+		{"rooted file stays external", "page.asp", "/inc/db.asp", "file", "external::/inc/db.asp"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -87,17 +87,34 @@ End Class
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := map[string]bool{}
+	got := map[string]*graph.Node{}
 	for _, n := range result.Nodes {
-		got[n.ID] = true
+		got[n.ID] = n
 	}
-	for _, id := range []string{"cart.asp::Cart.Total", "cart.asp::Cart.Owner", "cart.asp::Cart.Item"} {
-		if !got[id] {
-			t.Errorf("missing %s in %v", id, got)
+	want := map[string][2]int{"cart.asp::Cart.Total": {4, 9}, "cart.asp::Cart.Owner": {10, 11}, "cart.asp::Cart.Item": {12, 13}}
+	for id, span := range want {
+		n := got[id]
+		if n == nil || n.Kind != graph.KindField || n.StartLine != span[0] || n.EndLine != span[1] {
+			t.Errorf("%s: got %+v, want field at lines %v", id, n, span)
+		}
+	}
+	// Property Get and Let Total are one property: one node, one member_of.
+	if len(got) != 5 {
+		t.Errorf("want the file, Cart and 3 properties, got %v", got)
+	}
+	members := map[string]int{}
+	for _, edge := range result.Edges {
+		if edge.Kind == graph.EdgeMemberOf {
+			members[edge.From]++
+		}
+	}
+	for id := range want {
+		if members[id] != 1 {
+			t.Errorf("%s has %d member_of edges, want 1", id, members[id])
 		}
 	}
 	for _, id := range []string{"cart.asp::Cart.Get", "cart.asp::Cart.Let", "cart.asp::Cart.Set"} {
-		if got[id] {
+		if got[id] != nil {
 			t.Errorf("accessor keyword indexed as %s", id)
 		}
 	}

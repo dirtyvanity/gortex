@@ -24,8 +24,8 @@ import (
 func (r *Resolver) resolveRelativeImports() {
 	// Relative-import resolution for Python / Dart relative imports, C-family
 	// quoted includes, PHP literal require/include paths and Classic ASP
-	// server-side includes; skip the
-	// File-node + edge walk when the graph has none of those languages.
+	// server-side includes; skip the File-node + edge walk when the graph
+	// has none of those languages.
 	if !r.graphHasLanguage("python") && !r.graphHasLanguage("dart") &&
 		!r.graphHasLanguage("c") && !r.graphHasLanguage("cpp") && !r.graphHasLanguage("objc") &&
 		!r.graphHasLanguage("php") && !r.graphHasLanguage("asp") {
@@ -255,10 +255,6 @@ func (r *Resolver) resolveRelativeImports() {
 					}
 				}
 			}
-			// PHP literal `require`/`include` of a file path. The `use`-namespace
-			// imports the extractor also lowers to `unresolved::import::` are NOT
-			// path-shaped (no `.php` / leading `./`,`../`,`/`) and resolve through
-			// the main import sweep, so isPhpPathInclude keeps them untouched.
 			// Classic ASP `<!-- #include file|virtual="..." -->`: the main
 			// import sweep normally lands these at `external::` (handled
 			// above); this arm covers a pass that runs before it.
@@ -266,6 +262,10 @@ func (r *Resolver) resolveRelativeImports() {
 				path = strings.TrimPrefix(e.To, "unresolved::import::")
 				resolved = resolveASP(e, path)
 			}
+			// PHP literal `require`/`include` of a file path. The `use`-namespace
+			// imports the extractor also lowers to `unresolved::import::` are NOT
+			// path-shaped (no `.php` / leading `./`,`../`,`/`) and resolve through
+			// the main import sweep, so isPhpPathInclude keeps them untouched.
 			if lang == "php" && strings.HasPrefix(e.To, "unresolved::import::") {
 				raw := strings.TrimPrefix(e.To, "unresolved::import::")
 				if isPhpPathInclude(raw) {
@@ -381,7 +381,8 @@ func resolvePhpInclude(importingFile, rel string, fileIDs map[string]struct{}, f
 
 // resolveASPInclude resolves a Classic ASP server-side include to an indexed
 // file. IIS accepts `\` separators and matches paths case-insensitively.
-// `file=` is relative to the including page's directory. `virtual=` with a
+// `file=` is relative to the including page's directory (a rooted `file=` is
+// an IIS error and stays external). `virtual=` with a
 // leading `/` is relative to the site root, which is the repo root or, when the
 // site lives in a subdirectory, the one indexed file whose path ends with the
 // include; without the slash it is relative to the page like `file=`. Returns
@@ -389,6 +390,10 @@ func resolvePhpInclude(importingFile, rel string, fileIDs map[string]struct{}, f
 // filesByFoldedBase indexes every file by its lower-cased basename.
 func resolveASPInclude(importingFile, rel, form string, fileIDs map[string]struct{}, filesByFoldedBase map[string][]string) string {
 	rel = strings.ReplaceAll(rel, "\\", "/")
+	// IIS refuses a rooted `file=` path, so don't guess a target for one.
+	if strings.EqualFold(form, "file") && strings.HasPrefix(rel, "/") {
+		return ""
+	}
 	dir := ""
 	if i := strings.LastIndex(importingFile, "/"); i >= 0 {
 		dir = importingFile[:i]

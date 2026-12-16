@@ -429,7 +429,7 @@ What is **not** covered:
 | ABAP (SAP) | `.abap` | `FORM` / `FUNCTION` / `METHOD` / `CLASS…DEFINITION`, `INCLUDE` |
 | Apex (Salesforce) | `.cls`, `.trigger`, `.apex` | Classes, triggers, methods |
 | VB.NET | `.vb` | `Namespace` / `Class` / `Module` / `Structure` / `Interface` / `Enum`, `Sub` / `Function` / `Property`, `Imports`, `Inherits` / `Implements` |
-| Classic ASP | `.asp`, `.asa` | VBScript in `<% %>` blocks and `<script runat=server>`: `Class`, `Sub` / `Function` (members of their class), server-side `<!-- #include file / virtual -->` resolved to the included page |
+| Classic ASP | `.asp`, `.asa` | VBScript in `<% %>` blocks and `<script runat=server>`: `Class`, `Sub` / `Function` (members of their class), `Property Get` / `Let` / `Set` (one field per property), server-side `<!-- #include file / virtual -->` resolved to the included page |
 
 ## Emerging languages
 

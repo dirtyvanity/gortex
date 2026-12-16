@@ -73,6 +73,61 @@ func (e *ASPExtractor) Extract(filePath string, src []byte) (*parser.ExtractionR
 	for _, node := range result.Nodes {
 		node.Language = e.Language()
 	}
+	mergePropertyAccessors(result)
 	result.Edges = append(result.Edges, imports...)
 	return result, nil
+}
+
+var aspLineSuffix = regexp.MustCompile(`^(.+)_L\d+$`)
+
+// mergePropertyAccessors folds the Get, Let and Set of one VBScript property
+// into one field node. The VB pass keys a repeated name as <id>_L<line>; its
+// edges move to the first accessor's node and its span widens that node.
+func mergePropertyAccessors(result *parser.ExtractionResult) {
+	fields := map[string]*graph.Node{}
+	for _, n := range result.Nodes {
+		if n.Kind == graph.KindField {
+			fields[n.ID] = n
+		}
+	}
+	merged := map[string]string{}
+	nodes := result.Nodes[:0]
+	for _, n := range result.Nodes {
+		if m := aspLineSuffix.FindStringSubmatch(n.ID); m != nil && n.Kind == graph.KindField {
+			if base := fields[m[1]]; base != nil {
+				merged[n.ID] = base.ID
+				base.StartLine = min(base.StartLine, n.StartLine)
+				base.EndLine = max(base.EndLine, n.EndLine)
+				continue
+			}
+		}
+		nodes = append(nodes, n)
+	}
+	result.Nodes = nodes
+	if len(merged) == 0 {
+		return
+	}
+	type key struct {
+		from, to string
+		kind     graph.EdgeKind
+	}
+	seen := map[key]bool{}
+	edges := result.Edges[:0]
+	for _, e := range result.Edges {
+		if id, ok := merged[e.From]; ok {
+			e.From = id
+		}
+		if id, ok := merged[e.To]; ok {
+			e.To = id
+		}
+		if e.Kind == graph.EdgeMemberOf {
+			k := key{e.From, e.To, e.Kind}
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+		}
+		edges = append(edges, e)
+	}
+	result.Edges = edges
 }
